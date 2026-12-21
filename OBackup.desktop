@@ -1,0 +1,13 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OBackup
+Comment=Offline backup configuration & exposure auditor
+Exec=OBackup
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=OForensics;
+Keywords=OBackup;owlsec;security;backup;restic;borg;rclone;forensics;exposure;
+StartupNotify=true
