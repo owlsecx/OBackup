@@ -8,7 +8,7 @@ version = "1.0"
 description = "Offline backup configuration and exposure auditor — read-only audit of restic, borg, duplicity, bacula/bareos, amanda, rsnapshot, timeshift, deja-dup, duplicati, rclone, cron and systemd timer configs, plus an exposed-artifact scanner, with CWE and MITRE ATT&CK mapping and TXT/MD/JSON/CSV/SARIF export"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0" }
+license = { text = "GPL-3.0-only" }
 authors = [{ name = "khaled.s.haddad" }]
 keywords = ["backup", "restic", "borg", "rclone", "audit", "forensics", "exposure", "owlsec"]
 classifiers = [
