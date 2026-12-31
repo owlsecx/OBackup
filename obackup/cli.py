@@ -1,4 +1,14 @@
 from __future__ import annotations
+from .view import findings_of
+from .audit import not_backup
+from .compare import show_diff
+from .compare import read_report
+from .compare import compare_reports
+from .accepted import apply_accepted
+from .accepted import load_accepted
+from .ui import _strip_ansi
+import io
+import contextlib
 from .deps import List, Optional, Path, argparse, json, os, sys, traceback
 from .audit import filter_findings, run_audit
 from .config import CONFIG
@@ -27,7 +37,11 @@ _EPILOG = """examples:
   OBackup --list-rules
   OBackup --demo                            self-test (exit 3 if a detection is missed)
 
-exit codes: 0 ok · 1 error · 2 --fail-on threshold reached · 3 demo detection missed
+  OBackup --root / -o report.html --accept accepted.json
+  OBackup --root / --baseline old.json      what is new, what was resolved
+  OBackup --compare old.json new.json
+
+exit codes: 0 ok · 1 error or nothing to audit · 2 --fail-on threshold reached · 3 demo detection missed
 """
 
 def _emit(text: str, out: Optional[str]) -> int:
@@ -61,6 +75,10 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
                         help="exit 2 if any finding >= SEV (critical|high|medium|low)")
     parser.add_argument("--format", choices=list(EXPORTERS), help="format for -o / stdout")
     parser.add_argument("-o", "--output", metavar="FILE", help="write report to FILE")
+    parser.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    parser.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     for k in EXPORTERS:
         parser.add_argument("--" + k, metavar="FILE", help="also write " + k.upper() + " report to FILE")
     parser.add_argument("--plan", metavar="FILE", nargs="?", const="-",
@@ -88,6 +106,15 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if min_sev not in SEVERITIES:
         min_sev = "info"
 
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = args.format or (by_name if by_name in EXPORTERS else "txt")
+    if args.compare:
+        try:
+            diff = compare_reports(*(read_report(p) for p in args.compare))
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or "none", _emit)
     if args.list_rules:
         if args.format == "json":
             return _emit(json.dumps(RULES, indent=2), args.output)
@@ -96,7 +123,12 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
         render_rules()
         return 0
     if args.demo:
-        return run_demo(verbose=True)
+        if not args.output:
+            return run_demo(verbose=True)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_demo(verbose=True)
+        return _emit(_strip_ansi(buf.getvalue()), args.output) or rc
 
     if not (args.root or args.config or args.scan_artifacts or args.scan):
         parser.print_help()
@@ -105,19 +137,47 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if not os.path.isdir(os.path.expanduser(root)):
         print(f"[ERROR] root is not a directory: {root}", file=sys.stderr)
         return 1
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
     full = args.scan == "full"
+    known = bool(args.root or args.scan)        # --config alone audits only that file
     interactive = sys.stdout.isatty() and not args.output and not args.format
     try:
         if interactive:
             rep = spinner_run(run_audit, root, args.config, args.scan_artifacts, full, full,
-                              label="auditing")
+                              known=known, label="auditing")
         else:
-            rep = run_audit(root, args.config, args.scan_artifacts, full, full)
+            rep = run_audit(root, args.config, args.scan_artifacts, full, full, known=known)
     except Exception as e:
         print(f"[ERROR] audit failed: {e}", file=sys.stderr)
         return 1
 
-    rc = 0
+    skipped = [(p, not_backup(rep, p)) for p in args.config]
+    skipped = [(p, why) for p, why in skipped if why]
+    for p, why in skipped:
+        print(f"[ERROR] not graded: {p} ({why})", file=sys.stderr)
+    lost = [p for p in args.scan_artifacts if not os.path.exists(os.path.expanduser(p))]
+    for p in lost:
+        print(f"[ERROR] not found: {p}", file=sys.stderr)
+    if not findings_of(rep) and not rep["inventory"] and not full and len(lost) == len(args.scan_artifacts):
+        print("[ERROR] nothing to audit: no backup configuration found", file=sys.stderr)
+        return 1
+    if accepted:
+        rep = apply_accepted(rep, accepted)
+    rep["min_severity"] = min_sev
+    if args.baseline:
+        try:
+            diff = compare_reports(read_report(args.baseline), rep)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or "none", _emit)
+    rc = 1 if skipped or lost else 0
     for k, (fn, _ext) in EXPORTERS.items():
         dest = getattr(args, k)
         if dest:
@@ -125,7 +185,7 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if args.plan:
         rc |= _emit(hardening_plan(rep), None if args.plan == "-" else args.plan)
     if args.format or args.output:
-        fn = EXPORTERS[args.format or "txt"][0]
+        fn = EXPORTERS[fmt][0]
         rc |= _emit(fn(rep, min_sev), args.output)
     elif not args.plan:
         if args.quiet:
@@ -133,11 +193,9 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
             render_findings(rep, min_sev, verbose=False)
         else:
             render_report(rep, min_sev, verbose=True)
-    if rc:
-        return 1
     if args.fail_on:
         bad = [f for f in filter_findings(rep["findings"], args.fail_on)]
         if bad:
             print(f"[FAIL] {len(bad)} finding(s) at or above '{args.fail_on}'", file=sys.stderr)
             return 2
-    return 0
+    return rc

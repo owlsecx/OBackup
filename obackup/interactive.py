@@ -1,4 +1,8 @@
 from __future__ import annotations
+from .compare import DIFF_FORMATS, compare_reports, read_report, render_diff
+from .view import findings_of
+from .accepted import load_accepted
+from .accepted import apply_accepted
 from .deps import Any, Dict, Optional, Path, hashlib, os
 from .artifacts import _human, _secret_member, list_archive, scan_artifact, scan_artifacts, sniff
 from .audit import build_report, run_audit
@@ -41,7 +45,21 @@ def _ask_dir(prompt: str, default: str) -> Optional[str]:
         warn("Path is not readable by this user — results will be partial.")
     return p
 
+def _without_accepted(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """Leave out what the list of the settings accepts."""
+    if CONFIG.get("accept_file"):
+        try:
+            rep = apply_accepted(rep, load_accepted(CONFIG["accept_file"]))
+        except (OSError, ValueError) as e:
+            err("Accepted list not used: " + str(e))
+    return dict(rep, min_severity=CONFIG.get("min_severity", "info"))
+
+
 def _after(rep: Dict[str, Any], label: str) -> None:
+    if not rep["inventory"] and not findings_of(rep) and not rep["stats"]["artifacts_checked"]:
+        err("Not graded: no backup setting or command found.")
+        return
+    rep = _without_accepted(rep)
     _remember(rep)
     render_report(rep, CONFIG.get("min_severity", "info"), verbose=True)
     offer_export(rep, label)
@@ -186,6 +204,23 @@ def module_export() -> None:
 def module_demo() -> None:
     rc = run_demo(True)
     (ok if rc == 0 else err)("Demo exit code " + str(rc))
+
+def module_compare() -> None:
+    print_header("Compare two reports")
+    info("Two JSON reports of OBackup; a line that only moved is no difference.")
+    old = ask("Older report")
+    new = ask("Newer report") if old else ""
+    if not new:
+        err("No path entered.")
+        return
+    try:
+        diff = compare_reports(read_report(old), read_report(new))
+    except (OSError, ValueError) as e:
+        err(str(e))
+        return
+    render_diff(diff)
+    offer_save(DIFF_FORMATS["html"](diff), "obackup-comparison.html")
+
 
 def module_settings() -> None:
     print_header("Settings  (" + str(_CONFIG_FILE) + ")")

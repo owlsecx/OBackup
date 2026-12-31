@@ -42,7 +42,7 @@ def build_demo_tree(base: str) -> Dict[str, str]:
     _w(p["shadow"],
        "root:$6$rounds=5000$saltsalt$Qw3rTyHashHashHashHash/abc.:19700:0:99999:7:::\n"
        "daemon:*:19700:0:99999:7:::\n"
-       "khaled:$y$j9T$abcdefghijk$lmnopqrstuvwxyz0123456789ABCDEFG:19700:0:99999:7:::\n", 0o644)
+       "alice:$y$j9T$abcdefghijk$lmnopqrstuvwxyz0123456789ABCDEFG:19700:0:99999:7:::\n", 0o644)
     _w(p["rclone"],
        "[s3-offsite]\ntype = s3\nprovider = AWS\nenv_auth = false\n"
        "access_key_id = AKIAIOSFODNN7EXAMPLE\n"

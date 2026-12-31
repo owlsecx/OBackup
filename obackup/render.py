@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .accepted import accepted_text
 from .deps import Any, Dict
 from .audit import _GRADE_COLOR, filter_findings
 from .config import CONFIG
@@ -139,3 +140,4 @@ def render_report(rep: Dict[str, Any], min_sev: str = "info", verbose: bool = Tr
     render_top(rep)
     render_skipped(rep)
     print()
+    print(accepted_text(rep), end="")

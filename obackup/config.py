@@ -10,6 +10,7 @@ _APP_DIR     = Path.home() / "OBackup"
 _CONFIG_FILE = _APP_DIR / "config.json"
 
 _DEFAULT_CONFIG: Dict[str, Any] = {
+    "accept_file":      "",
     "save_dir":          str(_APP_DIR),
     "clipboard":         True,
     "max_file_mb":       4,

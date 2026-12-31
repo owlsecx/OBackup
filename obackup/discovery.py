@@ -203,11 +203,12 @@ def _iter_home(home: str, ctx: Ctx) -> Iterable[Tuple[str, Optional[str]]]:
                     yield f, k
 
 def audit_configs(root: str, ctx: Ctx, extra: Optional[List[str]] = None,
-                  deep: bool = False, progress: bool = False) -> None:
+                  deep: bool = False, progress: bool = False,
+                  known: bool = True) -> None:
     """Discover & parse backup configs under root (known paths + optional deep walk)."""
     seen = set()
     todo: List[Tuple[str, Optional[str]]] = []
-    for p, k in _iter_known(root, ctx):
+    for p, k in _iter_known(root, ctx) if known else ():
         if p not in seen:
             seen.add(p); todo.append((p, k))
     for e in extra or []:

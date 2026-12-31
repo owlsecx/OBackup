@@ -14,13 +14,13 @@ from .ui import C, stamp
 
 def run_audit(root: str = "/", configs: Optional[List[str]] = None,
               artifacts: Optional[List[str]] = None, full: bool = False,
-              deep_configs: bool = False, progress: bool = False) -> Dict[str, Any]:
+              deep_configs: bool = False, progress: bool = False, known: bool = True) -> Dict[str, Any]:
     root = os.path.abspath(os.path.expanduser(root or "/"))
     ctx = Ctx(root)
     if not os.path.exists(root):
         ctx.skip(root, "root does not exist")
     else:
-        audit_configs(root, ctx, configs, deep=deep_configs or full, progress=progress)
+        audit_configs(root, ctx, configs, deep=deep_configs or full, progress=progress, known=known)
         if full:
             scan_shared_dirs(root, ctx)
     for a in artifacts or []:
@@ -88,3 +88,14 @@ def filter_findings(fs: List[Dict[str, Any]], min_sev: str = "info",
         if sev_at_least(f["severity"], min_sev):
             out.append(f)
     return out
+
+
+def not_backup(rep: Dict[str, Any], path: str) -> str:
+    """Why a file or directory somebody named was not audited, "" if it was."""
+    full = os.path.abspath(os.path.expanduser(path))
+    if not os.path.exists(full):
+        return "not found"
+    for item in rep["inventory"] + rep["findings"]:
+        if item["path"] == full or item["path"].startswith(full.rstrip("/") + "/"):
+            return ""
+    return "cannot be read" if not os.access(full, os.R_OK) else "no backup setting or command in it"
